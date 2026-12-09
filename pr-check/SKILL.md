@@ -1,6 +1,6 @@
 ---
 name: pr-check
-description: Technical checklist for backend PR self-review (NestJS/TypeScript) — B1–B21 static analysis + G1–G21 design patterns. Use when you want to run a checklist against a PR or piece of code. For the full review workflow with GitHub posting and Notion integration, use pr-review.
+description: Technical checklist for backend PR self-review (NestJS/TypeScript) — B1–B23 static analysis + G1–G30 design patterns, including the team reviewer conventions Haidar keeps flagging. Use when you want to run a checklist against a PR or piece of code. For the full review workflow with GitHub posting and Notion integration, use pr-review.
 ---
 
 # PR Check — Backend Checklist
@@ -9,8 +9,8 @@ description: Technical checklist for backend PR self-review (NestJS/TypeScript) 
 
 Runs both checklists against the diff:
 
-1. **Static Analysis (B1–B21)** — runtime bugs, logic errors, silent failures, test correctness
-2. **Design Review (G1–G21)** — naming, complexity, documentation, test design, type precision
+1. **Static Analysis (B1–B23)** — runtime bugs, logic errors, silent failures, test correctness
+2. **Design Review (G1–G30)** — naming, complexity, documentation, test design, type precision
 
 ---
 
@@ -22,7 +22,7 @@ Run `git diff main...HEAD` to see all changed files and understand the scope.
 
 ---
 
-## Part 1 — Static Analysis (B1–B21)
+## Part 1 — Static Analysis (B1–B23)
 
 ### B1. Module Initialisation Timing
 - Are any `const FOO = process.env.BAR` declarations at module top-level (outside a class)?
@@ -103,9 +103,15 @@ Run `git diff main...HEAD` to see all changed files and understand the scope.
 ### B21. Input Normalization Consistency
 - New flows must normalize user-provided strings (email, username) the same way as existing flows.
 
+### B22. SonarCloud Quality Gate Rules
+- Any Major smell/bug on new code fails the gate (Haidar blocked 8+ PRs on it). Watch: nested ternaries, redundant/dead assignments, global `NaN`/`parseInt`/`parseFloat`/`isNaN` instead of `Number.*`, high cognitive complexity, leftover unused params/imports. Full list in `pr-check-static`.
+
+### B23. Brittle Structural Equality
+- `JSON.stringify(a) === JSON.stringify(b)` depends on key order — compare fields explicitly.
+
 ---
 
-## Part 2 — Design Review (G1–G21)
+## Part 2 — Design Review (G1–G30)
 
 ### G1. Method Complexity
 - Methods longer than ~40 lines with multiple concerns — extract to focused helpers.
@@ -194,6 +200,18 @@ Run `git diff main...HEAD` to see all changed files and understand the scope.
 - Common cases: entity classes used only as `Repository<Entity>` type params, Express `Request`/`Response` in type positions, interfaces from external packages.
 - `import type` is erased entirely at compile time — zero runtime cost, prevents accidental runtime dependency.
 
+### G22–G30. Team Reviewer Conventions (Haidar)
+Short form; the full items, evidence PRs and verify commands are in `pr-check-style`. Treat hits as blocking for self-check.
+- **G22 No magic values** — header names, API paths, cron, Redis args, TTLs/limits, regexes, reason codes, labels, messages → `*.constant.ts`; conditionals compare against constants.
+- **G23 Group constants** — sibling exports → one `as const` object (`*_CONFIG`, `*_MESSAGES`, `*_API_PATHS`); consistent prefix/word order.
+- **G24 File placement** — no types/const maps inside services/helpers/processors; `as const` map in `*.constant.ts`, derived union in `*.types.ts`; no re-exports.
+- **G25 No narrow new files** — add to the domain's existing types/constant/error/helper file; one error file per domain; generic logic in `libs/utils`.
+- **G26 Shared utilities** — `bundleLogMessage` + `BUNDLE_PREFIX` for logs, `datetime.util.ts`, `crypto.util.ts`, `string.util.ts`, redaction helpers.
+- **G27 Generic flows stay generic** — no client/vendor names in shared flows or comments; client behaviour = opt-in via Statsig.
+- **G28 Config placement** — `.env` only for secrets/URLs; client IDs, toggles, thresholds in Statsig; risky changes behind a gate.
+- **G29 Optional vs nullable** — not both `?:` and `| null` in non-entity types; bounded values are unions, not `string`.
+- **G30 Naming** — `is/has` booleans, no stutter or vague nouns, `*_at` without `last_`, capability-named files.
+
 ---
 
 ## Step 2: Report Findings
@@ -225,6 +243,6 @@ Overall: READY / NEEDS CHANGES
 ## Individual Skills
 
 Run separately for a focused check:
-- `pr-check-static` — B1–B21 static analysis only
-- `pr-check-style` — G1–G21 design patterns only
+- `pr-check-static` — B1–B23 static analysis only
+- `pr-check-style` — G1–G30 design patterns only
 - `pr-check-frontend` — F1–F16 React/Vue/Next.js/Tailwind

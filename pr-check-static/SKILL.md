@@ -1,9 +1,9 @@
 ---
 name: pr-check-static
-description: Static analysis checklist for backend PRs (NestJS/TypeScript) — B1–B21 runtime bugs, logic errors, silent failures, test correctness. Use when you want to check for bugs only. For the full review workflow, use pr-review.
+description: Static analysis checklist for backend PRs (NestJS/TypeScript) — B1–B23 runtime bugs, logic errors, silent failures, test correctness. Use when you want to check for bugs only. For the full review workflow, use pr-review.
 ---
 
-# PR Check — Static Analysis (B1–B21)
+# PR Check — Static Analysis (B1–B23)
 
 ## Overview
 
@@ -111,6 +111,18 @@ Work through each category. Flag every issue with file path and line number.
 ### B21. Input Normalization Consistency
 - New flows must normalize user-provided strings (email, username) the same way as existing flows.
 - Check how the login/existing flow handles the same field — `trim().toLowerCase()`, `@Transform`, SQL `LOWER(TRIM(...))`.
+
+### B22. SonarCloud Quality Gate Rules
+Haidar requested changes on 8+ PRs only because the SonarCloud gate failed (#1505, #1537, #1585, #1970, #2048, #2161, #2502). Any **Major** code smell or bug on new code fails the gate. Catch these before pushing:
+- **Nested ternaries** (`a ? b : c ? d : e`) — extract to `if/else` or a small named helper.
+- **Redundant / dead assignments** — a variable assigned a value it already holds on every path, or assigned then overwritten before it is read.
+- **Global numeric functions** — use `Number.NaN`, `Number.isNaN`, `Number.parseInt`, `Number.parseFloat`, `Number.isFinite`, not the globals.
+- **Cognitive complexity** — a function with deep nesting plus many branches; split it (see G17).
+- **Unused parameters, imports, or locals** left after a refactor (see B3).
+- After push, read the failing rule and file from the GitHub check-run annotations of the SonarCloud check (the SonarCloud API returns 404 for this project).
+
+### B23. Brittle Structural Equality
+- `JSON.stringify(a) === JSON.stringify(b)` depends on key order and drops `undefined` — compare the fields that matter explicitly (sort arrays of primitives first), or use an existing deep-equal helper.
 
 ---
 

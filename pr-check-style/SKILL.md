@@ -1,9 +1,9 @@
 ---
 name: pr-check-style
-description: Style and design review checklist for backend PRs — G1–G16 naming, complexity, documentation, test design, type precision, DB schema. Use when you want to check code quality and readability. For the full review workflow, use pr-review.
+description: Style and design review checklist for backend PRs — G1–G30 naming, complexity, documentation, test design, type precision, DB schema, plus the team reviewer conventions Haidar keeps flagging (constants, file placement, shared helpers, bundle logger, Statsig). Use when you want to check code quality and readability. For the full review workflow, use pr-review.
 ---
 
-# PR Check — Design Review (G1–G16)
+# PR Check — Design Review (G1–G30)
 
 ## Overview
 
@@ -110,6 +110,8 @@ Work through each category below. Flag every issue found with the file path and 
 - Add `@throws` for every NestJS HTTP exception that can escape the method.
 - Add `@see {@link Symbol}` to link to the primary collaborator when relevant.
 - Private methods only need a comment if the logic is non-obvious; they do not require full JSDoc.
+- This is the most repeated nit from Haidar ("JSdoc", "jsdoc?" on #775, #1537, #2085, #2770). Check mechanically: `git diff "$BASE...HEAD" -U3 -- '*.ts' ':!*.spec.ts' | grep -B3 -E "^\+\s*(export (async )?function|export const \w+ = (async )?\(|(public |async )+\w+\()"` and confirm each hit has `/**` right above it.
+- Large flows (push/sync/return pipelines) also need a short JSDoc on the class or entry method describing the flow steps (#775).
 
 ### G19. Test Constant Naming Convention
 - Top-level fixture constants in `*.spec.ts` files must be prefixed with `TEST_` or `MOCK_` to distinguish them from production constants at a glance.
@@ -125,6 +127,70 @@ Work through each category below. Flag every issue found with the file path and 
 - When an import is used only as a type annotation (never instantiated or called at runtime), use `import type { Foo } from '...'` instead of `import { Foo } from '...'`.
 - Common cases: entity classes used only as `Repository<Entity>` type params, Express `Request`/`Response` used only in type positions, interfaces or types from external packages.
 - `import type` is erased entirely at compile time — zero runtime cost and prevents accidental runtime dependency on the imported module.
+
+---
+
+## Team Reviewer Conventions (G22–G30)
+
+Distilled from every review Haidar (`mhaidarhanif`) left on Gadani's bundle-backend PRs up to Dec 2026 (230 PRs, 165 inline comments). Each item came back on several PRs; PR numbers are the evidence. Treat a hit as **blocking for self-check** — these are the comments that keep coming back as "changes requested".
+
+### G22. No Magic Values (~20 comments: #326, #604, #775, #1512, #1923, #2085, #2128, #2306, #2768, #3089)
+- Every literal with meaning goes into a `*.constant.ts`, not only status strings: HTTP header names, API paths, cron expressions, Redis args (`'PX'`, `'NX'`, `'OK'`), TTLs/timeouts/limits/retry counts, regexes, reason codes, log labels, error messages, role names.
+- Search `apps/<app>/src/constants/` and `libs/constants/` first; reuse the existing one.
+- Runtime conditionals compare against the constant (`ROLE_NAME.CLIENT_ADMIN`), not a string literal. A TS union type alone does not count — "enum/type not for conditional" (#604).
+- Raw HTTP status numbers: use `HttpStatus` from `@nestjs/common`, or comment why the raw value is kept (#1564).
+- Verify (candidates only, justify or fix each hit):
+  ```bash
+  git diff "$BASE...HEAD" -- '*.ts' ':!*.spec.ts' ':!*.constant.ts' ':!*.types.ts' ':!*migrations*' ':!*.dto.ts' \
+    | grep -E "^\+" | grep -v -E "^\+\+\+|^\+\s*(import|export \{|\*|/\*|//)|from '|logger\.|Logger\(|bundleLogMessage|@(Api|Is|Column|Index|Entity)" \
+    | grep -E "(===?|!==?|case|:|\()\s*'[A-Za-z_][A-Za-z0-9_:/.-]{2,}'|[^.\w\[-][0-9]{3,}[^0-9_]"
+  ```
+
+### G23. Group Related Constants Into One Object (#1181, #775, #2868, #3020, #3052, #3236)
+- Several sibling exports (`FOO_TIMEOUT_MS`, `FOO_MAX_RETRIES`, `FOO_LOCK_KEY`) → one `FOO_CONFIG = { TIMEOUT_MS, MAX_RETRIES, LOCK_KEY } as const`.
+- Messages → one `FOO_MESSAGES` object. Endpoints → one `FOO_API_PATHS` object, like `SHOPEE_API_PATHS` (`apps/order/src/constants/shopee.constant.ts`) and `WAVE_API_PATHS` (`apps/warehouse/src/constants/wave.constant.ts`).
+- Same prefix and word order across a family (`MINTSOFT_SCALE3PL_*`, not a mix of `SCALE3PL_MINTSOFT_*`). Keep related constants next to each other in the file.
+
+### G24. Types and Constants Live in `*.types.ts` / `*.constant.ts` (~20 "move?" comments: #775, #862, #1512, #1537, #2321, #2368, #2417, #2457, #2756, #2868, #3088, #3108, #3287)
+- No `interface`, `type`, or `const` map declared inside `*.service.ts`, `*.helper.ts`, `*.processor.ts`, `*.controller.ts`, DTO files, or shared spec fixtures — move them to the feature's `*.types.ts` / `*.constant.ts`.
+- Inline string-literal unions (`source: 'odoo_live' | 'unable_to_query'`) → `as const` map in `*.constant.ts` + derived type in `*.types.ts`: `export type X = (typeof X_MAP)[keyof typeof X_MAP]` with `import type { X_MAP } from '../constants/...'`.
+- **No re-exports.** Do not `export { X } from` / `export type { X } from` another module "for convenience" — consumers import from the owning file (#604, #3108). Note: repo CLAUDE.md "Derived unions" still says to re-export the type from the constants module; Haidar rejects that. Follow Haidar until CLAUDE.md is updated.
+
+### G25. Prefer Existing Files Over New Narrow Ones (#2868, #3020, #3107, #1537, #3287)
+- Before creating a new `*.types.ts`, `*.constant.ts`, `*.error.ts`, or `*.helper.ts`, look for the domain's existing file and add to it (`scale3pl-mintsoft-lock.types.ts` → `mintsoft.types.ts`).
+- One error file per domain holding several classes (`sftp-config.error.ts` + `sftp-operation.error.ts` → `sftp.error.ts`; tag errors → `tag.error.ts`).
+- Generic logic (token renewal, error classification, string/date/hash utils, redaction) goes in `libs/utils/src/...`, not a vendor file.
+- Every new file you keep should have a reason you can state in one line in the PR description.
+
+### G26. Reuse Shared Utilities (extends G14) (#653, #1423, #1537, #2085, #2417, #2457, #2713, #3052, #3105, #775)
+- **Logging**: prefix messages with `bundleLogMessage(BUNDLE_PREFIX.<AREA>.<LOG|ERROR|WARNING>, msg)` from `libs/utils/src/logger/bundle-log.helper.ts`; add a `BundleLogCategory` for a new flow instead of a hand-written `[FOO]` prefix. Haidar asks for this on every PR that adds or touches log lines ("use bundle logger", "while on it").
+- **Dates/durations**: `libs/utils/src/datetime.util.ts` (`MS_PER_SECOND`, `SECONDS_PER_DAY`, `addUtcDays`, `utcDayWindow`, `buildMonthWindows`, …) and `timezone.util.ts`. No inline `24 * 60 * 60 * 1000` or date maths in a service.
+- **Hashing/compare**: `sha256Hex`, `timingSafeStringEqual` in `libs/utils/src/crypto.util.ts`.
+- **Strings**: `libs/utils/src/string.util.ts`. **Errors**: `getErrorClassName` (`libs/utils/src/logger/error-class.helper.ts`), `isUnauthorizedAxiosError` (`libs/utils/src/auth/unauthorized-error.helper.ts`).
+- **Redaction**: `redactSensitiveParams` / `redactSensitiveUrlParams` (`apps/warehouse/src/helpers/axios.helper.ts`); partial redaction is fine when it helps debugging.
+- A regex or parser used in two places → one exported constant/helper.
+
+### G27. Generic Flows Stay Generic (#1512, #1585, #2366, #3052, #3108)
+- No client or vendor names (Showpo, Takomo, Scale3PL, DealerSend) in shared flows (`order.service.ts`, `order-open-api.service.ts`, registries) — not in code and not in comments.
+- Client-specific behaviour = an opt-in capability named for the behaviour, enabled per client through Statsig, not a client branch in the shared path.
+- If a client-specific guard/handler is in scope, leave a one-line comment that it can become generic later, and say in the PR that the generic version is a follow-up ticket.
+
+### G28. Config Placement and Feature Flags (#1146, #1435, #1512, #1642, #2366)
+- `.env` is for secrets and service URLs only. Client IDs, toggles, thresholds, allow-lists → Statsig (gate or dynamic config), even if the value never changes.
+- A behaviour change that can hurt live clients ships behind a gate, default off. Expect "should this be feature flagged?" if it is not.
+- Schedules that may need changing without a deploy: note `SchedulerRegistry` as the option instead of a fixed `@Cron()`.
+
+### G29. Optional vs Nullable, Bounded Types (extends G10) (#1512, #1585, #2306)
+- In types/DTOs/metadata shapes (not entities), do not make a field both `?:` and `| null`. Use `field?: T` unless `null` has its own meaning already used elsewhere.
+- Bounded values are not `string`: months, kinds, sources → const map + derived union (or `number` for a month index).
+- Entity nullable columns keep the CLAUDE.md rule (`field?: T | null`).
+
+### G30. Naming Haidar Flags (extends G3) (#326, #775, #1512, #2084, #2128, #2306, #2368, #3052, #3287)
+- Booleans: `is/has/should` + subject — `isSelfAllocatingOrder`, not `selfAllocates`.
+- No stutter (`outcome.outcome`) and no vague nouns (`driver`, `race`, `data`, `item`, `result`) — say what it is (`returnItem`, `registerDto`).
+- `*_at` columns name the event without `last_` (`reservation_written_at`), unless sibling `first_`/`next_` timestamps exist.
+- File names say the capability (`token-renewal.helper.ts`, not `renewing-token-session.helper.ts`).
+- Comments and log text must not name a tool the code does not use ("reported", not "reported to Sentry" when nothing goes to Sentry) (#3108).
 
 ---
 
