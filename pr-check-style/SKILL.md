@@ -154,7 +154,7 @@ Distilled from every review Haidar (`mhaidarhanif`) left on Gadani's bundle-back
 ### G24. Types and Constants Live in `*.types.ts` / `*.constant.ts` (~20 "move?" comments: #775, #862, #1512, #1537, #2321, #2368, #2417, #2457, #2756, #2868, #3088, #3108, #3287)
 - No `interface`, `type`, or `const` map declared inside `*.service.ts`, `*.helper.ts`, `*.processor.ts`, `*.controller.ts`, DTO files, or shared spec fixtures — move them to the feature's `*.types.ts` / `*.constant.ts`.
 - Inline string-literal unions (`source: 'odoo_live' | 'unable_to_query'`) → `as const` map in `*.constant.ts` + derived type in `*.types.ts`: `export type X = (typeof X_MAP)[keyof typeof X_MAP]` with `import type { X_MAP } from '../constants/...'`.
-- **No re-exports.** Do not `export { X } from` / `export type { X } from` another module "for convenience" — consumers import from the owning file (#604, #3108). Note: repo CLAUDE.md "Derived unions" still says to re-export the type from the constants module; Haidar rejects that. Follow Haidar until CLAUDE.md is updated.
+- **No re-exports.** Do not `export { X } from` / `export type { X } from` another module "for convenience" — consumers import from the owning file (#604, #3108). This matches AGENTS.md "Derived unions" on `main` (since #2844); a stale worktree may still show the old re-export wording.
 
 ### G25. Prefer Existing Files Over New Narrow Ones (#2868, #3020, #3107, #1537, #3287)
 - Before creating a new `*.types.ts`, `*.constant.ts`, `*.error.ts`, or `*.helper.ts`, look for the domain's existing file and add to it (`scale3pl-mintsoft-lock.types.ts` → `mintsoft.types.ts`).
